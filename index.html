@@ -350,7 +350,7 @@ $("#lform").addEventListener("submit",async e=>{
     const {data,error}=await sb.auth.signInWithPassword({email:toEmail($("#em").value.trim()),password:$("#pw").value});
     if(error) throw new Error("ID atau kata sandi salah.");
     const {data:p,error:pe}=await sb.from("profiles").select("role,nama").eq("id",data.user.id).single();
-    if(pe||!p||!ROLES[p.role]){await sb.auth.signOut();throw new Error("Akun belum diberi peran. Hubungi admin.")}
+    if(pe||!p||!ROLES[p.role]){await sb.auth.signOut();throw new Error("Akun belum diberi peran. Hubungi admin. ["+(pe?pe.message:(!p?"profil kosong":"role=\""+p.role+"\""))+"]")}
     if(p.role!==pick){await sb.auth.signOut();throw new Error(`Akun ini terdaftar sebagai ${ROLES[p.role]}. Kembali dan pilih peran tersebut.`)}
     me={role:p.role,nama:p.nama||data.user.email}; enter();
   }catch(err){$("#lerr").textContent=err.message}
