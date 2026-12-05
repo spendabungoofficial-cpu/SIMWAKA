@@ -281,6 +281,9 @@ const M = {
     ["email","ID / Email","readonly"],["nama","Nama"],["role","Peran","select",[["admin","Admin"],["kepsek","Kepala Sekolah"],["kurikulum","Waka Kurikulum"],["kesiswaan","Waka Kesiswaan"],["sarpras","Sarana"]]]]}
 };
 const GROUPS = ["Data Master","Kurikulum","Kesiswaan","Sarana Prasarana","Pengaturan"];
+/* Menu yang tampil per peran. Admin dan Kepsek melihat semua (Kepsek hanya lihat). Waka hanya Data Master + bidangnya. */
+const ROLE_GROUPS = {kurikulum:["Data Master","Kurikulum"], kesiswaan:["Data Master","Kesiswaan"], sarpras:["Data Master","Sarana Prasarana"]};
+const canSee = k => { const m=M[k]; if(!m) return false; if(m.only&&!m.only.includes(me.role)) return false; const g=ROLE_GROUPS[me.role]; return !g||g.includes(m.g); };
 
 /* ---------- Data (Supabase) ---------- */
 const store = {
@@ -409,7 +412,7 @@ function countUp(){
 function buildNav(){
   let h=`<a data-k="dashboard">Dashboard</a>`;
   GROUPS.forEach(g=>{
-    const it=Object.entries(M).filter(([,m])=>m.g===g&&(!m.only||m.only.includes(me.role)));
+    const it=Object.entries(M).filter(([k,m])=>m.g===g&&canSee(k));
     if(!it.length) return;
     h+=`<div class="grp">${g}</div>`+it.map(([k,m])=>`<a data-k="${k}">${m.t}</a>`).join("");
   });
@@ -429,17 +432,18 @@ function go(k){
 async function dashboard(){
   $("#main").innerHTML=`<h1>Dashboard</h1><p class="sub">Ringkasan data sekolah.</p><div class="empty">Memuat…</div>`;
   try{
-    const keys=Object.keys(M).filter(k=>k!=="profiles"), data={};
+    const keys=Object.keys(M).filter(k=>k!=="profiles"&&canSee(k)), data={};
+    Object.keys(M).forEach(k=>data[k]=[]);
     await Promise.all(keys.map(async k=>data[k]=await store.list(k)));
     const n=k=>data[k].length;
     const cards=[["guru","Guru dan tenaga pendidik"],["siswa","Siswa"],["kelas","Kelas"],["prestasi","Prestasi"],["mutasi","Mutasi"],["inventaris","Item inventaris"]]
-      .map(([k,l])=>`<div class="stat" data-go="${k}"><b>${n(k)}</b><span>${l}</span></div>`).join("");
+      .filter(([k])=>canSee(k)).map(([k,l])=>`<div class="stat" data-go="${k}"><b>${n(k)}</b><span>${l}</span></div>`).join("");
 
-    const kr=`<div class="stat" data-go="kerusakan"><b>${data.kerusakan.filter(r=>r.status!=="Selesai").length}</b><span>Kerusakan belum selesai</span></div>`;
+    const kr=!canSee("kerusakan")?"":`<div class="stat" data-go="kerusakan"><b>${data.kerusakan.filter(r=>r.status!=="Selesai").length}</b><span>Kerusakan belum selesai</span></div>`;
     const pa=data.perangkat_ajar, sudah=pa.filter(r=>r.status==="Sudah").length;
     const pct=pa.length?Math.round(sudah/pa.length*100):0;
     const rl=data.rapor_leger, rlOk=rl.filter(r=>r.status==="Sudah").length;
-    const prog=`<div class="stat" data-go="perangkat_ajar"><b>${pct}%</b><span>Perangkat ajar terkumpul (${sudah}/${pa.length})</span></div>
+    const prog=!canSee("perangkat_ajar")?"":`<div class="stat" data-go="perangkat_ajar"><b>${pct}%</b><span>Perangkat ajar terkumpul (${sudah}/${pa.length})</span></div>
       <div class="stat" data-go="rapor_leger"><b>${rlOk}/${rl.length}</b><span>Rapor dan leger terkumpul</span></div>`;
 
     // beban kerja guru
@@ -458,10 +462,10 @@ async function dashboard(){
 
     $("#main").innerHTML=`<h1>Dashboard</h1><p class="sub">Ringkasan data sekolah.</p>
       <div class="grid">${cards}${prog}${kr}</div>
-      <h3>Beban kerja guru (target 24 jam per minggu)</h3>
-      <div class="tw">${bRows?`<table><tr><th>Guru</th><th>Total jam</th><th>Status</th></tr>${bRows}</table>`:`<div class="empty">Belum ada data tugas mengajar.</div>`}</div>
-      <h3>Total poin siswa (terendah lebih dulu)</h3>
-      <div class="tw">${pRows?`<table><tr><th>Siswa</th><th>Total poin</th></tr>${pRows}</table>`:`<div class="empty">Belum ada catatan poin.</div>`}</div>`;
+      ${canSee("tugas_mengajar")?`<h3>Beban kerja guru (target 24 jam per minggu)</h3>
+      <div class="tw">${bRows?`<table><tr><th>Guru</th><th>Total jam</th><th>Status</th></tr>${bRows}</table>`:`<div class="empty">Belum ada data tugas mengajar.</div>`}</div>`:""}
+      ${canSee("poin_siswa")?`<h3>Total poin siswa (terendah lebih dulu)</h3>
+      <div class="tw">${pRows?`<table><tr><th>Siswa</th><th>Total poin</th></tr>${pRows}</table>`:`<div class="empty">Belum ada catatan poin.</div>`}</div>`:""}`;
     $("#main").querySelectorAll("[data-go]").forEach(c=>c.onclick=()=>go(c.dataset.go));
     countUp();
   }catch(err){ $("#main").innerHTML=`<h1>Dashboard</h1><div class="err">Gagal memuat: ${esc(err.message)}</div>`; }
@@ -469,6 +473,7 @@ async function dashboard(){
 
 /* ---------- Tabel + CRUD ---------- */
 async function table(k){
+  if(!canSee(k)){ go("dashboard"); return; }
   const m=M[k], can=m.edit.includes(me.role);
   $("#main").innerHTML=`<h1>${m.t}</h1><p class="sub">${m.hint||(can?"Anda dapat menambah dan mengubah data.":"Hanya lihat.")}</p>
     <div class="bar"><input id="q" type="search" placeholder="Cari…" aria-label="Cari">
