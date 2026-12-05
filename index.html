@@ -290,8 +290,13 @@ const store = {
   },
   async save(t,row){
     const {id,...rest}=row;
-    const q=id?sb.from(t).update(rest).eq("id",id):sb.from(t).insert(rest);
-    const {error}=await q; if(error) throw error;
+    if(id){
+      const {data,error}=await sb.from(t).update(rest).eq("id",id).select();
+      if(error) throw error;
+      if(!data||!data.length) throw new Error("Perubahan ditolak database (izin admin belum diatur). Jalankan SQL perbaikan di Supabase.");
+      return;
+    }
+    const {error}=await sb.from(t).insert(rest); if(error) throw error;
   },
   async del(t,id){
     const {error}=await sb.from(t).delete().eq("id",id); if(error) throw error;
@@ -516,11 +521,26 @@ function newAccount(done){
       const {data,error}=await tmp.auth.signUp({email,password,options:{data:{nama}}});
       if(error) throw error;
       if(!data.user||(data.user.identities&&data.user.identities.length===0)) throw new Error("ID sudah terdaftar.");
-      const {data:u,error:ue}=await sb.from("profiles").update({role,nama}).eq("id",data.user.id).select();
-      if(ue||!u||!u.length) throw new Error("Akun dibuat, tetapi peran belum tersimpan. Atur lewat tombol Ubah.");
-      d.close(); toast(`Akun ${idv} dibuat sebagai ${ROLES[role]}.`); done();
+      const uid=data.user.id;
+      /* Profil dibuat trigger database; beri waktu lalu coba lagi bila belum ada */
+      let saved=false, lastErr=null;
+      for(let i=0;i<4&&!saved;i++){
+        if(i) await new Promise(r=>setTimeout(r,500));
+        const {data:u,error:ue}=await sb.from("profiles").update({role,nama}).eq("id",uid).select();
+        if(ue) lastErr=ue; else if(u&&u.length) saved=true;
+      }
+      if(!saved){
+        /* Cadangan: buat barisnya langsung bila trigger tidak membuatnya */
+        const {data:u2,error:ue2}=await sb.from("profiles").upsert({id:uid,email,nama,role}).select();
+        if(ue2) lastErr=ue2; else if(u2&&u2.length) saved=true;
+      }
+      if(!saved) throw new Error("Akun dibuat, tetapi peran gagal disimpan"+(lastErr?": "+lastErr.message:" (izin admin di tabel profiles belum diatur)")+". Jalankan SQL perbaikan di Supabase.");
+      d.close();
+      toast(data.session?`Akun ${idv} dibuat sebagai ${ROLES[role]}.`:`Akun ${idv} dibuat. Jika tidak bisa login, matikan “Confirm email” di Supabase.`);
+      done();
     }catch(err){
       let m=err.message||"Gagal membuat akun.";
+      if(/invalid/i.test(m)&&/email/i.test(m)) m="ID/email tidak valid. Gunakan huruf kecil tanpa spasi, misalnya: kepsek atau waka.kurikulum.";
       if(/rate limit/i.test(m)) m="Terlalu banyak percobaan. Matikan “Confirm email” di Supabase atau tunggu beberapa menit.";
       er.textContent=m; btn.disabled=false; btn.textContent="Buat akun";
     }
